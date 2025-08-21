@@ -1,53 +1,115 @@
 import express from 'express';
-import dayjs from 'dayjs';
 import { query } from '../db.js';
-import { generatePatientId } from '../utils.js';
+
 const router = express.Router();
 
-// Get by phone
+/* --- helpers --- */
+function genPatientId(dob, mobile) {
+  // dob: YYYY-MM-DD or ISO. ID = DDMMYY-last4Mobile-MMYY(now)
+  const d = new Date(dob);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yy = String(d.getFullYear()).slice(-2);
+  const last4 = String(mobile || '').slice(-4) || '0000';
+  const now = new Date();
+  const mmyy = String(now.getMonth() + 1).padStart(2, '0') + String(now.getFullYear()).slice(-2);
+  return `${dd}${mm}${yy}-${last4}-${mmyy}`;
+}
+
+/* -----------------------------------------------------------
+   GET /patients/by-phone/:phone?all=1
+   - all=1 returns {patients:[...]}, each minimal row
+   - without all=1 keeps backward-compat: {patient, visits}
+----------------------------------------------------------- */
 router.get('/by-phone/:phone', async (req, res) => {
-  const phone = req.params.phone;
-  const { rows } = await query('SELECT * FROM patients WHERE mobile=$1', [phone]);
-  if (!rows[0]) return res.status(404).json({ error: 'Not found' });
-  const p = rows[0];
-  // visits
-  const visits = await query('SELECT * FROM visits WHERE patient_id=$1 ORDER BY visit_date DESC LIMIT 25', [p.patient_id]);
+  const { phone } = req.params;
+  const wantAll = req.query.all === '1' || req.query.multi === '1';
+
+  const { rows: people } = await query(
+    `SELECT patient_id, name, mobile, gender, dob, address
+       FROM patients
+      WHERE mobile = $1
+      ORDER BY name ASC, dob NULLS LAST`,
+    [phone]
+  );
+
+  if (wantAll) {
+    return res.json({ patients: people });
+  }
+
+  if (people.length === 0) return res.status(404).json({ error: 'not found' });
+
+  const p = people[0];
+  const visits = await query(
+    `SELECT v.id, v.visit_date, v.visit_type,
+            d.name AS doctor_name
+       FROM visits v
+       LEFT JOIN doctors d ON d.id = v.doctor_id
+      WHERE v.patient_id = $1
+      ORDER BY v.visit_date DESC
+      LIMIT 25`,
+    [p.patient_id]
+  );
+
   res.json({ patient: p, visits: visits.rows });
 });
 
-// Find or create
-router.post('/find-or-create', async (req, res) => {
-  const { mobile, name, dob, gender, address } = req.body;
-  if (!mobile) return res.status(400).json({ error: 'mobile required' });
-  let { rows } = await query('SELECT * FROM patients WHERE mobile=$1', [mobile]);
-  if (rows[0]) {
-    const visits = await query('SELECT * FROM visits WHERE patient_id=$1 ORDER BY visit_date DESC LIMIT 25', [rows[0].patient_id]);
-    return res.json({ created:false, patient: rows[0], visits: visits.rows });
+/* -----------------------------------------------------------
+   POST /patients/create
+   Always creates a new patient row (even if mobile already has others).
+   Body: { mobile, name, dob, gender, address }
+   Returns { patient, visits: [] }
+----------------------------------------------------------- */
+router.post('/create', async (req, res) => {
+  const { mobile, name, dob, gender, address } = req.body || {};
+  if (!mobile || !name) {
+    return res.status(400).json({ error: 'mobile and name are required' });
   }
-  // create new
-  const pid = generatePatientId(dob, mobile, new Date().toISOString());
-  const ins = await query(`INSERT INTO patients(patient_id, name, mobile, dob, gender, address)
-                           VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-                           [pid, name||'New Patient', mobile, dob||null, gender||null, address||null]);
-  res.json({ created:true, patient: ins.rows[0], visits: [] });
+  const pid = dob ? genPatientId(dob, mobile) : genPatientId(new Date(), mobile);
+
+  const { rows } = await query(
+    `INSERT INTO patients (patient_id, mobile, name, dob, gender, address)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     RETURNING patient_id, name, mobile, gender, dob, address`,
+    [pid, mobile, name, dob || null, gender || null, address || null]
+  );
+
+  return res.json({ patient: rows[0], visits: [] });
 });
 
-// Add a visit
-router.post('/:patient_id/visits', async (req, res) => {
-  const { patient_id } = req.params;
-  const { doctor_id=null, visit_type='OPD', notes=null } = req.body;
-  const now = dayjs();
-  const { rows } = await query(`INSERT INTO visits(patient_id, visit_date, visit_type, doctor_id, notes)
-                                VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-                                [patient_id, now.toISOString(), visit_type, doctor_id, notes]);
-  res.json(rows[0]);
-});
-
-// Visit history
-router.get('/:patient_id/visits', async (req, res) => {
-  const { patient_id } = req.params;
-  const { rows } = await query('SELECT * FROM visits WHERE patient_id=$1 ORDER BY visit_date DESC LIMIT 50', [patient_id]);
+/* -----------------------------------------------------------
+   GET /patients/:id/visits  (recent history)
+----------------------------------------------------------- */
+router.get('/:id/visits', async (req, res) => {
+  const { id } = req.params;
+  const { rows } = await query(
+    `SELECT v.id, v.visit_date, v.visit_type,
+            d.name AS doctor_name
+       FROM visits v
+       LEFT JOIN doctors d ON d.id = v.doctor_id
+      WHERE v.patient_id = $1
+      ORDER BY v.visit_date DESC
+      LIMIT 50`,
+    [id]
+  );
   res.json(rows);
+});
+
+/* -----------------------------------------------------------
+   POST /patients/:id/visits  (create a visit)
+   Body: { doctor_id, visit_type }
+----------------------------------------------------------- */
+router.post('/:id/visits', async (req, res) => {
+  const { id } = req.params;
+  const { doctor_id, visit_type } = req.body || {};
+  const vt = visit_type || 'OPD';
+  const { rows } = await query(
+    `INSERT INTO visits (patient_id, doctor_id, visit_type, visit_date)
+     VALUES ($1,$2,$3, NOW())
+     RETURNING id, patient_id, doctor_id, visit_type, visit_date`,
+    [id, doctor_id || null, vt]
+  );
+  res.json(rows[0]);
 });
 
 export default router;

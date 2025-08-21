@@ -11,6 +11,7 @@ export default function Billing(){
   const [visitId,setVisitId]=useState(null);
   const [doctors,setDoctors]=useState([]);
   const [doctorId,setDoctorId]=useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(()=>{ (async()=>{
     try{ setDoctors(await api('/doctors')) }catch{}
@@ -21,6 +22,10 @@ export default function Billing(){
     setVisitId(v?.[0]?.id || null);
   }
 
+  function handleBillGenerated() {         
+   // bump a counter; children can re-fetch when this changes
+   setRefreshKey(k => k + 1);
+ }
   // Doctor is REQUIRED before we create a visit/bill
   async function ensureVisit(){
     if (!patient?.patient_id) return null;
@@ -58,16 +63,17 @@ export default function Billing(){
                 </div>
               </div>
 
-              <div style={{marginTop:8}}><b>History</b></div>
-              <table><thead><tr><th>Date</th><th>Type</th><th>Doctor</th></tr></thead>
-                <tbody>
-                  {visits.map(v => (<tr key={v.id}><td>{new Date(v.visit_date).toLocaleString()}</td><td>{v.visit_type}</td><td>{v.doctor_id || '-'}</td></tr>))}
-                  {visits.length===0 && <tr><td colSpan="3">No previous visits</td></tr>}
-                </tbody>
-              </table>
+              
+{/* History section removed for cleaner billing view */}
+
             </div>
 
-            <ServicePicker onAdd={(it)=>setItems([...items, it])}/>
+            {/* Service / Inventory picker. Only change: pass items so picker can show live stock. */}
+            <ServicePicker
+              items={items}
+              onAdd={(it)=>setItems([...items, it])}
+              refreshKey={refreshKey}
+            />
           </div>
 
           <BillCart
@@ -76,7 +82,8 @@ export default function Billing(){
             items={items}
             setItems={setItems}
             onNeedVisit={ensureVisit}
-            doctorId={doctorId}          
+            doctorId={doctorId}
+            onBillGenerated={handleBillGenerated}
           />
         </div>
       )}

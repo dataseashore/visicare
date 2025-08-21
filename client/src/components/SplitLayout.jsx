@@ -1,6 +1,8 @@
-import React from 'react'
+import React from 'react';
+import BrandHeader from './BrandHeader.jsx';
+import BrandFooter from './BrandFooter.jsx';
 
-export default function SplitLayout({ page, onNavigate, user, children }){
+export default function SplitLayout({ page, onNavigate, user, children }) {
   const items = [
     ['dashboard','Dashboard'],
     ['billing','OPD Billing'],
@@ -8,31 +10,41 @@ export default function SplitLayout({ page, onNavigate, user, children }){
     ['procedures','Procedures'],
     ['inventory','Inventory'],
     ['financials','Financials'],
-    ['reports','Reports'],
+    ['documents','Documents'],
+    ['consents','Consents'], 
+    ['surgeries','Surgeries'],
     ['settings','Settings']
   ];
+
   return (
-    <div className="split">
-      <aside className="sidebar">
-        <h2>Visicare</h2>
-        <div className="nav grid">
-          {items.map(([k,label])=>(
-            <button key={k} className={page===k?'active':''} onClick={()=>onNavigate(k)}>{label}</button>
-          ))}
-        </div>
-        <div style={{position:'absolute', bottom:16}}>
-          <small>Logged in as <b>{user?.name}</b></small>
-        </div>
-      </aside>
-      <main>
-        <div className="topbar">
-          <h3 style={{color:'var(--blue)'}}>Visicare Eye Hospital</h3>
-          <div className="right-actions">
-            <button className="btn outline" onClick={()=>{ localStorage.clear(); location.reload(); }}>Logout</button>
+    <div className="app-shell">
+      <BrandHeader />
+
+      <div className="split">
+        <aside className="sidebar dark-theme">
+          <div className="sidebar-title">Visicare</div>
+          <div className="nav grid">
+            {items.map(([k, label]) => (
+              <button
+                key={k}
+                className={page === k ? 'active' : ''}
+                onClick={() => onNavigate(k)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        </div>
-        {children}
-      </main>
+          <div className="sidebar-footer">
+            <small>Logged in as <b>{user?.name}</b></small>
+          </div>
+        </aside>
+
+        <main className="main-shell content modern-content">
+          {children}
+        </main>
+      </div>
+
+      <BrandFooter />
     </div>
-  )
+  );
 }

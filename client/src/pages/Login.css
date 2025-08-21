@@ -1,0 +1,112 @@
+:root {
+  --blue: #0077cc;
+  --light-blue: #e7f3ff;
+  --border: #d0dce7;
+  --text-dark: #2a3f54;
+  --text-light: #7a8a9e;
+  --error: #d9534f;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.login-page {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  background: linear-gradient(to right, #f0f8ff, #e0f0ff);
+}
+
+.login-card {
+  background: #fff;
+  padding: 32px;
+  border-radius: 12px;
+  box-shadow: 0 8px 16px rgba(0, 119, 204, 0.15);
+  width: 360px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.hospital-name {
+  margin: 0;
+  color: var(--blue);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.login-title {
+  margin-top: 8px;
+  margin-bottom: 24px;
+  color: var(--text-dark);
+}
+
+.login-label {
+  text-align: left;
+  display: block;
+  margin: 8px 0 4px;
+  color: var(--text-dark);
+  font-size: 14px;
+}
+
+.login-input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 14px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.login-input:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px rgba(0, 119, 204, 0.1);
+}
+
+.login-button {
+  width: 100%;
+  padding: 10px;
+  margin-top: 20px;
+  background: var(--blue);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.2s ease-in-out;
+}
+
+.login-button:hover {
+  background: #005fa3;
+}
+
+.login-button:disabled {
+  background: #9fc6e4;
+  cursor: not-allowed;
+}
+
+.login-button-outline {
+  width: 100%;
+  padding: 10px;
+  margin-top: 12px;
+  background: white;
+  border: 1px solid var(--blue);
+  color: var(--blue);
+  border-radius: 6px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.login-button-outline:hover {
+  background: var(--light-blue);
+}
+
+.login-error {
+  color: var(--error);
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.login-tip {
+  font-size: 12px;
+  margin-top: 18px;
+  color: var(--text-light);
+}

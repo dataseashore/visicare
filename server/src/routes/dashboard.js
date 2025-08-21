@@ -1,63 +1,45 @@
 import express from 'express';
-import dayjs from 'dayjs';
 import { query } from '../db.js';
 
 const router = express.Router();
 
 /**
- * GET /dashboard/summary?date=YYYY-MM-DD
- * Returns:
- * {
- *   date, patients, procedures, revenue,
- *   new_regs, existing_patients
- * }
+ * GET /dashboard?date=YYYY-MM-DD
+ * Returns: { date, gross, discount, net, rows: [...] }
  */
-router.get('/summary', async (req, res) => {
-  const d = req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
-    ? req.query.date
-    : dayjs().format('YYYY-MM-DD');
+router.get('/', async (req, res) => {
+  const day = req.query.date; // 'YYYY-MM-DD'
+  if(!day) return res.status(400).json({ error: 'date is required (YYYY-MM-DD)' });
 
-  // Total visits (all visits today)
-  const p = await query(
-    `SELECT count(*)::int AS c
-       FROM visits
-      WHERE visit_date::date = $1`, [d]);
+  // tiles
+  const totals = (await query(
+    `
+    SELECT
+      COALESCE(SUM(total_amount),0)::numeric(12,2)   AS gross,
+      COALESCE(SUM(discount_amount),0)::numeric(12,2) AS discount,
+      COALESCE(SUM(net_amount),0)::numeric(12,2)     AS net
+    FROM bills
+    WHERE date::date = $1
+    `,
+    [day]
+  )).rows[0] || {gross:0,discount:0,net:0};
 
-  // New registrations created today
-  const nr = await query(
-    `SELECT count(*)::int AS c
-       FROM patients
-      WHERE created_at::date = $1`, [d]);
+  // rows (editable lines)
+  const { rows } = await query(
+    `
+    SELECT b.id AS bill_id, b.bill_no, p.patient_id, p.name,
+           i.id AS item_id, i.description, i.qty, i.rate, i.discount_pct,
+           i.amount, i.discount_amount, i.total
+      FROM bills b
+      JOIN bill_items i ON i.bill_id = b.id
+      JOIN patients  p ON p.patient_id = b.patient_id
+     WHERE b.date::date = $1
+  ORDER BY b.id DESC, i.id
+    `,
+    [day]
+  );
 
-  // Of today's visitors, how many were already registered before today
-  const ex = await query(
-    `SELECT count(DISTINCT v.patient_id)::int AS c
-       FROM visits v
-       JOIN patients p ON p.patient_id = v.patient_id
-      WHERE v.visit_date::date = $1
-        AND p.created_at::date < $1`, [d]);
-
-  // Scheduled surgeries today
-  const s = await query(
-    `SELECT count(*)::int AS c
-       FROM surgeries
-      WHERE scheduled_at::date = $1
-        AND status IN ('Scheduled','Completed')`, [d]);
-
-  // Revenue today
-  const r = await query(
-    `SELECT coalesce(sum(net_amount),0)::numeric(12,2) AS amt
-       FROM bills
-      WHERE date::date = $1`, [d]);
-
-  res.json({
-    date: d,
-    patients: p.rows[0]?.c || 0,
-    procedures: s.rows[0]?.c || 0,
-    revenue: Number(r.rows[0]?.amt || 0),
-    new_regs: nr.rows[0]?.c || 0,
-    existing_patients: ex.rows[0]?.c || 0
-  });
+  res.json({ date: day, ...totals, rows });
 });
 
 export default router;
