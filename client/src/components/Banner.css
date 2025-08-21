@@ -2,41 +2,53 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: white;
-  padding: 12px 24px;
-  border-bottom: 2px solid #0077cc;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  background: linear-gradient(to right, #ffffff, #f8fbff);
+  border-bottom: 3px solid #1e40af;
+  padding: 10px 32px; /* Even tighter */
 }
 
 .banner-logo {
-  height: 70px;
+  width: 60px;
+  height: 60px;
   object-fit: contain;
 }
 
-.banner-center {
-  text-align: center;
-  flex-grow: 1;
-  margin-left: 20px;
+.banner-right {
+  flex: 1;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 1.1; /* Reduced line height */
 }
 
 .banner-title {
-  font-size: 20px;
-  font-weight: bold;
-  color: #333;
-  text-decoration: underline;
+  font-size: 22px;
+  font-weight: 900;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0; /* Remove any spacing */
+}
+
+.banner-eye-icon {
+  width: 22px;
+  height: 22px;
 }
 
 .banner-address {
-  font-size: 14px;
-  color: #555;
-  margin-top: 4px;
+  font-size: 13px;
+  color: #334155;
+  margin: 0; /* Removed margin */
 }
 
-.banner-doctors {
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  text-align: right;
-  gap: 4px;
-  white-space: nowrap;
+.banner-city {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1d4ed8;
+  text-decoration: underline 2px solid #1e40af;
+  text-underline-offset: 2px;
+  margin: 0;
 }

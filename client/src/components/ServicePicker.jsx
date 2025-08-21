@@ -1,12 +1,14 @@
+// src/components/ServicePicker.jsx
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 
+// Match Procedures page naming & order
 const TABS = [
-  { key: 'OPD',  label: 'OPD + Diagnostic' },
+  { key: 'OPD',  label: 'OPD + Investigation' }, // Investigation = Diagnostic
   { key: 'PROC', label: 'Procedure' },
-  { key: 'LAB',  label: 'Lab' },
+  { key: 'LAB',  label: 'Clinical Lab' },        // renamed from "Lab"
   { key: 'OPT',  label: 'Opticals' },
-  { key: 'INV',  label: 'Inventory' },
+  { key: 'INV',  label: 'Inventory' },           // kept as requested
 ];
 
 const INV_LOCS = ['OPD', 'OT'];
@@ -122,6 +124,9 @@ export default function ServicePicker({
     );
   };
 
+  // services combined for "OPD + Investigation" (aka Diagnostic)
+  const opdCombined = useMemo(() => [...(opd || []), ...(diag || [])], [opd, diag]);
+
   // ------- UI blocks -------
   const renderCards = (list, { showQty = false } = {}) => (
     <div className="grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
@@ -143,7 +148,7 @@ export default function ServicePicker({
               <QtyAdder
                 defaultQty={1}
                 defaultRate={rate ?? 0}
-                disabled={!effInvLoc}   // enforce location (in case you ever pass "")
+                disabled={!effInvLoc}
                 onAdd={(qty, r) => isInv ? addInventoryRow(s, qty, r) : addServiceRow(s, qty, r)}
               />
             ) : (
@@ -159,9 +164,6 @@ export default function ServicePicker({
       )}
     </div>
   );
-
-  // services combined for "OPD + Diagnostic"
-  const opdCombined = useMemo(() => [...(opd || []), ...(diag || [])], [opd, diag]);
 
   return (
     <div className="card" style={{ marginTop: 12 }}>
@@ -194,13 +196,13 @@ export default function ServicePicker({
             <label className="label" style={{ fontWeight: 800 }}>Location</label>
             <select
               className="input"
-              value={effInvLoc || ''}
+              value={inventoryLocation ?? localInvLoc ?? ''}
               onChange={(e) => {
                 const next = e.target.value;
                 onInventoryLocationChange ? onInventoryLocationChange(next) : setLocalInvLoc(next);
               }}
             >
-              {(effInvLoc ? [] : ['']).concat(INV_LOCS).map(l => (
+              {((inventoryLocation ?? localInvLoc) ? [] : ['']).concat(INV_LOCS).map(l => (
                 <option key={String(l)} value={l}>{l || '— Select —'}</option>
               ))}
             </select>
@@ -213,7 +215,7 @@ export default function ServicePicker({
       {tab === 'PROC' && renderCards(filterByQ(proc))}
       {tab === 'LAB'  && renderCards(filterByQ(lab))}
       {tab === 'OPT'  && renderCards(filterByQ(opt))}
-      {tab === 'INV'  && renderCards(invList, { showQty: true })}
+      {tab === 'INV'  && renderCards(inventoryItems ?? localInv, { showQty: true })}
     </div>
   );
 }

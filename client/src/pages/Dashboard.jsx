@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-
+import WidgetGrid from '../components/widgets/WidgetGrid.jsx';
 function INR(n){ return `₹ ${Number(n||0).toLocaleString('en-IN')}`; }
+
 
 export default function Dashboard(){
   const [day,setDay] = useState(new Date().toISOString().slice(0,10));
@@ -26,7 +27,7 @@ export default function Dashboard(){
     setDisc(Number(d.discount||0));
     setNet(Number(d.net||0));
 
-    const sum = await api('/reports/receivables/summary');
+    const sum = await api(`/reports/receivables/summary?date=${day}`);
     setRecvTotal(Number(sum.total||0));
     const list = await api('/reports/receivables?limit=15');
     setRecvList(list||[]);

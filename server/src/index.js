@@ -18,6 +18,7 @@ import dashboardRoutes from './routes/dashboard.js';
 import usersAdminRoutes from './routes/users_admin.js';
 import hospitalRoutes from './routes/hospital.js';
 import documentsRouter from './routes/documents.js';
+import appointments from "./routes/appointments.js";
 
 dotenv.config();
 const app = express();
@@ -43,6 +44,7 @@ app.use('/dashboard', dashboardRoutes);
 app.use('/admin/users', usersAdminRoutes);
 app.use('/hospital',  hospitalRoutes);
 app.use('/documents', documentsRouter);
+app.use("/appointments", appointments);
 
 // Prime hospital & doctors if empty (minimal seed)
 app.post('/seed/minimal', async (req, res) => {

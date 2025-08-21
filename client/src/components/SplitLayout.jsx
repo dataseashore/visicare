@@ -7,10 +7,9 @@ export default function SplitLayout({ page, onNavigate, user, children }) {
     ['dashboard','Dashboard'],
     ['billing','OPD Billing'],
     ['patients','Patients'],
-    ['procedures','Procedures'],
+    ['procedures','Services'],
     ['inventory','Inventory'],
     ['financials','Financials'],
-    ['documents','Documents'],
     ['consents','Consents'], 
     ['surgeries','Surgeries'],
     ['settings','Settings']

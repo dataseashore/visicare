@@ -43,17 +43,38 @@ router.get('/revenue/yearly', async (_req, res) => {
 
 /* ------------------ Receivables ------------------ */
 /* List per-patient outstanding */
+// ------------------ Receivables ------------------
+// Per-patient outstanding (optionally filtered by bill date)
 router.get('/receivables', async (req, res) => {
-  const limit = Math.min(Number(req.query.limit||50), 200);
+  const limit = Math.min(Number(req.query.limit || 50), 200);
+  const day = req.query.date;
+
+  const params = [];
+  const dayFilterBills = day ? `WHERE b.date::date = $1` : ``;
+  if (day) params.push(day);
+
+  // Separate bill totals and payment totals, then join
   const { rows } = await query(
     `
-    WITH agg AS (
-      SELECT b.patient_id,
-             COALESCE(SUM(b.net_amount),0)    AS bill_sum,
-             COALESCE(SUM(p.amount),0)        AS pay_sum
+    WITH bill_totals AS (
+      SELECT b.patient_id, SUM(b.net_amount) AS bill_sum
         FROM bills b
-        LEFT JOIN payments p ON p.bill_id = b.id
+        ${dayFilterBills}
     GROUP BY b.patient_id
+    ),
+    pay_totals AS (
+      SELECT b.patient_id, SUM(p.amount) AS pay_sum
+        FROM bills b
+        JOIN payments p ON p.bill_id = b.id
+        ${dayFilterBills}
+    GROUP BY b.patient_id
+    ),
+    agg AS (
+      SELECT bt.patient_id,
+             bt.bill_sum,
+             COALESCE(pt.pay_sum,0) AS pay_sum
+        FROM bill_totals bt
+        LEFT JOIN pay_totals pt ON pt.patient_id = bt.patient_id
     )
     SELECT pt.patient_id, pt.name, pt.mobile,
            (a.bill_sum - a.pay_sum)::numeric(12,2) AS balance
@@ -61,23 +82,52 @@ router.get('/receivables', async (req, res) => {
       JOIN patients pt ON pt.patient_id = a.patient_id
      WHERE (a.bill_sum - a.pay_sum) > 0
   ORDER BY balance DESC
-     LIMIT $1
+     LIMIT $${params.length + 1}
     `,
-    [limit]
+    [...params, limit]
   );
+
   res.json(rows);
 });
 
-/* One-number summary for tiles */
-router.get('/receivables/summary', async (_req, res) => {
+// One-number summary for tiles (optionally ?date=YYYY-MM-DD)
+router.get('/receivables/summary', async (req, res) => {
+  const day = req.query.date;
+
+  if (day) {
+    // Same logic as list, but summed to one number
+    const { rows } = await query(
+      `
+      WITH bill_totals AS (
+        SELECT SUM(b.net_amount) AS bill_sum
+          FROM bills b
+         WHERE b.date::date = $1
+      ),
+      pay_totals AS (
+        SELECT SUM(p.amount) AS pay_sum
+          FROM bills b
+          JOIN payments p ON p.bill_id = b.id
+         WHERE b.date::date = $1
+      )
+      SELECT (COALESCE(bt.bill_sum,0) - COALESCE(pt.pay_sum,0))::numeric(12,2) AS total
+        FROM bill_totals bt, pay_totals pt
+      `,
+      [day]
+    );
+    return res.json(rows[0] || { total: 0 });
+  }
+
+  // All-time (no date): separate sums to avoid join duplication
   const { rows } = await query(
     `
-    SELECT (COALESCE(SUM(b.net_amount),0) - COALESCE(SUM(p.amount),0))::numeric(12,2) AS total
-      FROM bills b
-      LEFT JOIN payments p ON p.bill_id = b.id
+    SELECT (
+      COALESCE((SELECT SUM(net_amount) FROM bills), 0)
+      - COALESCE((SELECT SUM(amount) FROM payments), 0)
+    )::numeric(12,2) AS total
     `
   );
   res.json(rows[0] || { total: 0 });
 });
+
 
 export default router;

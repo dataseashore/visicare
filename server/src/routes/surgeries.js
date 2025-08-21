@@ -1,16 +1,86 @@
+// server/src/routes/surgeries.js
 import express from 'express';
 import { query } from '../db.js';
+
 const router = express.Router();
+const nz = v => (v === undefined || v === null || v === '' || v === 'null') ? null : v;
 
-// Helper: coalesce null-like
-function nz(v){ return (v === undefined || v === null || v === '' || v === 'null') ? null : v; }
+/* ---------------- status / urgency normalization ---------------- */
+const normalizeStatus = (s) => {
+  const k = String(s || '').trim().toLowerCase();
+  if (['scheduled','schedule','sch'].includes(k)) return 'Scheduled';
+  if (['completed','complete','done'].includes(k)) return 'Completed';
+  if (['cancelled','canceled','cancel'].includes(k)) return 'Cancelled';
+  if (['postponed','postpone','delay','delayed'].includes(k)) return 'Postponed';
+  // accept already-capitalized valid values
+  if (['Scheduled','Completed','Cancelled','Postponed'].includes(String(s))) return String(s);
+  // map your old app words to DB values
+  if (['planned','plan','pln','confirmed','confirm','cnf','in ot','in_ot','in-ot','inot','ot'].includes(k)) return 'Scheduled';
+  return 'Scheduled';
+};
 
-// GET /surgeries?from=YYYY-MM-DD&to=YYYY-MM-DD&doctor_id=&status=&urgency=
+const normalizeUrgency = (u) => {
+  const k = String(u || '').trim().toLowerCase();
+  if (k === 'urgent') return 'Urgent';
+  if (k === 'emergency') return 'Emergency';
+  return 'Planned';
+};
+
+/* ---------------- eye normalization (reads CHECK once) ---------------- */
+let eyeAllowedCache = null;
+async function getEyeAllowed() {
+  if (eyeAllowedCache) return eyeAllowedCache;
+  try {
+    const { rows } = await query(
+      `SELECT pg_get_constraintdef(c.oid) AS def
+         FROM pg_constraint c
+         JOIN pg_class t ON c.conrelid = t.oid
+        WHERE t.relname='surgeries' AND c.conname='surgeries_eye_check'
+        LIMIT 1`
+    );
+    const def = rows?.[0]?.def || '';
+    const tokens = [];
+    for (const m of def.matchAll(/'(.*?)'/g)) tokens.push((m[1] || '').toUpperCase());
+    eyeAllowedCache = new Set(tokens.length ? tokens : ['OD','OS','OU','RE','LE']);
+  } catch {
+    eyeAllowedCache = new Set(['OD','OS','OU','RE','LE']);
+  }
+  return eyeAllowedCache;
+}
+function pickAllowed(preferred, allowed) {
+  for (const p of preferred) if (allowed.has(p)) return p;
+  return null;
+}
+async function normalizeEyeAsync(eye) {
+  const allowed = await getEyeAllowed();
+  const k = String(eye || '').trim().toUpperCase();
+  if (allowed.has(k)) return k;
+
+  const both = pickAllowed(['OU','BOTH'], allowed) || 'OU';
+  const right = pickAllowed(['OD','RE','RIGHT'], allowed) || both;
+  const left  = pickAllowed(['OS','LE','LEFT'],  allowed) || both;
+
+  if (['RE','OD','RIGHT'].includes(k)) return right;
+  if (['LE','OS','LEFT'].includes(k))  return left;
+  if (['OU','BOTH','BE','B/E'].includes(k)) return both;
+  return both;
+}
+
+/* ---------------- routes ---------------- */
+// GET /surgeries?from=&to=&date=&doctor_id=&status=&urgency=
 router.get('/', async (req, res) => {
-  const { from, to, doctor_id, status, urgency } = req.query;
+  const { from, to, date, doctor_id, status, urgency } = req.query;
+  const fromDate = date || from || null;
+  const toDate   = date || to   || null;
+  const statusNorm  = status ? normalizeStatus(status)   : null;
+  const urgencyNorm = urgency ? normalizeUrgency(urgency): null;
+
   const { rows } = await query(
-    `SELECT s.*, p.name as patient_name, p.mobile,
-            d.name as doctor_name, sv.name as procedure_name
+    `SELECT s.*,
+            60 AS duration_minutes,               -- virtual 1h for UI
+            p.name AS patient_name, p.mobile,
+            d.name AS doctor_name,
+            sv.name AS procedure_name
        FROM surgeries s
   LEFT JOIN patients p ON p.patient_id = s.patient_id
   LEFT JOIN doctors  d ON d.id = s.doctor_id
@@ -21,19 +91,26 @@ router.get('/', async (req, res) => {
         AND ($4::text IS NULL OR s.status = $4::text)
         AND ($5::text IS NULL OR s.urgency = $5::text)
    ORDER BY s.scheduled_at ASC NULLS LAST, s.id DESC`,
-    [nz(from), nz(to), nz(doctor_id), nz(status), nz(urgency)]
+    [nz(fromDate), nz(toDate), nz(doctor_id), nz(statusNorm), nz(urgencyNorm)]
   );
   res.json(rows || []);
 });
 
 // POST /surgeries
 router.post('/', async (req, res) => {
-  const { patient_id, service_id, doctor_id, ot_room, scheduled_at, duration_minutes, eye, urgency, status, notes } = req.body || {};
+  const { patient_id, service_id, doctor_id, scheduled_at, eye, urgency, status, notes } = req.body || {};
+  if (!patient_id || !service_id || !doctor_id || !scheduled_at) {
+    return res.status(400).json({ error: 'patient_id, service_id, doctor_id, scheduled_at required' });
+  }
+  const statusNorm  = normalizeStatus(status);
+  const urgencyNorm = normalizeUrgency(urgency);
+  const eyeNorm     = await normalizeEyeAsync(eye || 'OU');
+
   const { rows } = await query(
-    `INSERT INTO surgeries (patient_id, service_id, doctor_id, ot_room, scheduled_at, duration_minutes, eye, urgency, status, notes)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,'PLANNED'),$10)
-     RETURNING *`,
-    [patient_id, service_id, doctor_id, ot_room || null, scheduled_at || null, duration_minutes || 60, eye || 'OU', urgency || 'PLANNED', status || 'PLANNED', notes || null]
+    `INSERT INTO surgeries (patient_id, service_id, doctor_id, scheduled_at, eye, urgency, status, notes)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     RETURNING *, 60 AS duration_minutes`,
+    [patient_id, service_id, doctor_id, scheduled_at, eyeNorm, urgencyNorm, statusNorm, notes || null]
   );
   res.json(rows[0]);
 });
@@ -41,22 +118,24 @@ router.post('/', async (req, res) => {
 // PUT /surgeries/:id
 router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  const { patient_id, service_id, doctor_id, ot_room, scheduled_at, duration_minutes, eye, urgency, status, notes } = req.body || {};
+  let { patient_id, service_id, doctor_id, scheduled_at, eye, urgency, status, notes } = req.body || {};
+  if (status !== undefined)  status  = normalizeStatus(status);
+  if (urgency !== undefined) urgency = normalizeUrgency(urgency);
+  if (eye    !== undefined)  eye     = await normalizeEyeAsync(eye);
+
   const { rows } = await query(
     `UPDATE surgeries
-        SET patient_id        = COALESCE($2, patient_id),
-            service_id        = COALESCE($3, service_id),
-            doctor_id         = COALESCE($4, doctor_id),
-            ot_room           = COALESCE($5, ot_room),
-            scheduled_at      = COALESCE($6, scheduled_at),
-            duration_minutes  = COALESCE($7, duration_minutes),
-            eye               = COALESCE($8, eye),
-            urgency           = COALESCE($9, urgency),
-            status            = COALESCE($10, status),
-            notes             = COALESCE($11, notes)
+        SET patient_id   = COALESCE($2, patient_id),
+            service_id   = COALESCE($3, service_id),
+            doctor_id    = COALESCE($4, doctor_id),
+            scheduled_at = COALESCE($5, scheduled_at),
+            eye          = COALESCE($6, eye),
+            urgency      = COALESCE($7, urgency),
+            status       = COALESCE($8, status),
+            notes        = COALESCE($9, notes)
       WHERE id = $1
-   RETURNING *`,
-    [id, patient_id, service_id, doctor_id, ot_room, scheduled_at, duration_minutes, eye, urgency, status, notes]
+  RETURNING *, 60 AS duration_minutes`,
+    [id, patient_id, service_id, doctor_id, scheduled_at, eye, urgency, status, notes]
   );
   if (!rows[0]) return res.status(404).json({ error: 'Not found' });
   res.json(rows[0]);
@@ -64,27 +143,8 @@ router.put('/:id', async (req, res) => {
 
 // DELETE /surgeries/:id
 router.delete('/:id', async (req, res) => {
-  const { id } = req.params;
-  await query(`DELETE FROM surgeries WHERE id = $1`, [id]);
+  await query('DELETE FROM surgeries WHERE id=$1', [req.params.id]);
   res.json({ ok: true });
-});
-
-// GET /surgeries/doctor-availability?doctor_id=&from=&to=
-// naive availability based on existing surgeries (no overlap check)
-router.get('/doctor-availability', async (req, res) => {
-  const { doctor_id, from, to } = req.query;
-  if (!doctor_id) return res.status(400).json({ error: 'doctor_id required' });
-  const { rows } = await query(
-    `SELECT scheduled_at, duration_minutes
-       FROM surgeries
-      WHERE doctor_id = $1
-        AND scheduled_at IS NOT NULL
-        AND ($2::date IS NULL OR scheduled_at::date >= $2::date)
-        AND ($3::date IS NULL OR scheduled_at::date <= $3::date)
-   ORDER BY scheduled_at`,
-    [doctor_id, nz(from), nz(to)]
-  );
-  res.json(rows || []);
 });
 
 export default router;

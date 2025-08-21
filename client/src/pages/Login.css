@@ -2,80 +2,86 @@
   --blue: #0077cc;
   --light-blue: #e7f3ff;
   --border: #d0dce7;
-  --text-dark: #2a3f54;
-  --text-light: #7a8a9e;
-  --error: #d9534f;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  --text-dark: #1e293b;
+  --text-light: #94a3b8;
+  --error: #ef4444;
+  font-family: 'Inter', sans-serif;
+}
+
+body {
+  margin: 0;
+  background: linear-gradient(to bottom right, #0f172a, #1e3a8a);
 }
 
 .login-page {
-  display: grid;
-  place-items: center;
+  display: flex;
+  justify-content: center;
+  align-items: center;
   height: 100vh;
-  background: linear-gradient(to right, #f0f8ff, #e0f0ff);
+  padding: 24px;
+  background: transparent;
 }
 
 .login-card {
-  background: #fff;
-  padding: 32px;
-  border-radius: 12px;
-  box-shadow: 0 8px 16px rgba(0, 119, 204, 0.15);
-  width: 360px;
-  box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 40px 32px;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.15);
+  width: 100%;
+  max-width: 400px;
   text-align: center;
-}
-
-.hospital-name {
-  margin: 0;
-  color: var(--blue);
-  font-size: 20px;
-  font-weight: 600;
+  transition: all 0.3s ease;
 }
 
 .login-title {
-  margin-top: 8px;
+  font-size: 24px;
+  font-weight: 700;
   margin-bottom: 24px;
   color: var(--text-dark);
+  letter-spacing: 0.5px;
 }
 
 .login-label {
   text-align: left;
-  display: block;
-  margin: 8px 0 4px;
-  color: var(--text-dark);
   font-size: 14px;
+  color: var(--text-dark);
+  margin: 12px 0 6px;
 }
 
 .login-input {
   width: 100%;
-  padding: 10px;
+  padding: 12px;
+  font-size: 15px;
+  margin-top: 2px;
+  margin-bottom: 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 14px;
-  outline: none;
+  border-radius: 8px;
   box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.2s;
 }
 
 .login-input:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 2px rgba(0, 119, 204, 0.1);
+  box-shadow: 0 0 0 2px rgba(0, 119, 204, 0.15);
 }
 
 .login-button {
   width: 100%;
-  padding: 10px;
-  margin-top: 20px;
-  background: var(--blue);
-  color: white;
+  padding: 12px;
+  margin-top: 12px;
+  font-size: 16px;
   border: none;
-  border-radius: 6px;
-  font-size: 15px;
+  border-radius: 8px;
+  background-color: var(--blue);
+  color: #ffffff;
   cursor: pointer;
-  transition: background 0.2s ease-in-out;
+  font-weight: 600;
+  transition: background 0.3s ease;
 }
 
 .login-button:hover {
-  background: #005fa3;
+  background-color: #005fa3;
 }
 
 .login-button:disabled {
@@ -85,28 +91,30 @@
 
 .login-button-outline {
   width: 100%;
-  padding: 10px;
-  margin-top: 12px;
-  background: white;
-  border: 1px solid var(--blue);
+  padding: 12px;
+  margin-top: 14px;
+  background: transparent;
+  border: 2px solid var(--blue);
   color: var(--blue);
-  border-radius: 6px;
+  font-weight: 600;
+  border-radius: 8px;
   font-size: 15px;
   cursor: pointer;
+  transition: background 0.2s ease-in-out;
 }
 
 .login-button-outline:hover {
   background: var(--light-blue);
 }
 
+.login-tip {
+  font-size: 13px;
+  margin-top: 18px;
+  color: var(--text-light);
+}
+
 .login-error {
   color: var(--error);
   margin-top: 10px;
   font-size: 13px;
-}
-
-.login-tip {
-  font-size: 12px;
-  margin-top: 18px;
-  color: var(--text-light);
 }

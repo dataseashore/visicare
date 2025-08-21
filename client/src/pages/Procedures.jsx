@@ -2,16 +2,16 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
 
+// Reordered + renamed + combined tab for OPD & Diagnostic
 const TABS = [
-  { key: 'PROCEDURE', label: 'Procedure' },
-  { key: 'DIAGNOSTIC', label: 'Diagnostic' },
-  { key: 'OPD',        label: 'OPD' },
-  { key: 'LAB',        label: 'Lab' },
-  { key: 'OPTICAL',    label: 'Opticals' },
+  { key: 'OPD_INV', label: 'OPD + Investigation', keys: ['OPD', 'DIAGNOSTIC'] }, // "Investigation" = Diagnostic
+  { key: 'PROCEDURE', label: 'Procedure', keys: ['PROCEDURE'] },
+  { key: 'LAB', label: 'Clinical Lab', keys: ['LAB'] }, // renamed
+  { key: 'OPTICAL', label: 'Opticals', keys: ['OPTICAL'] },
 ];
 
 export default function Procedures() {
-  const [active, setActive] = useState('PROCEDURE');
+  const [active, setActive] = useState(TABS[0].key);
   const [rows, setRows] = useState([]);
   const [showDisabled, setShowDisabled] = useState(false);
 
@@ -20,12 +20,26 @@ export default function Procedures() {
     code: '', name: '', rate: 0, sac: '', eye_required: false,
   });
 
+  // when on a tab with multiple underlying categories (OPD_INV), choose where to add
+  const currentTab = useMemo(() => TABS.find(t => t.key === active) || TABS[0], [active]);
+  const [addCategory, setAddCategory] = useState(currentTab.keys[0]);
+
+  useEffect(() => {
+    setAddCategory(currentTab.keys[0]);
+  }, [currentTab.key]); // reset target add category when switching tabs
+
   async function load() {
-    const list = await api(`/services?category=${active}`);
-    setRows(showDisabled ? list : list.filter(r => r.active));
+    // fetch one or many categories depending on the tab
+    const cats = currentTab.keys;
+    const lists = await Promise.all(
+      cats.map(c => api(`/services?category=${encodeURIComponent(c)}`))
+    );
+    // merge and keep a category field for each row
+    const merged = lists.flat().map(r => ({ ...r, category: r.category || r.CATEGORY || r.category_code || r.cat || r?.category || r?.CATEGORY })); // keep original if present
+    setRows(showDisabled ? merged : merged.filter(r => r.active));
   }
 
-  useEffect(() => { load(); }, [active, showDisabled]);
+  useEffect(() => { load(); }, [active, showDisabled]); // reload when tab/visibility changes
 
   async function add() {
     if (!form.code || !form.name) return;
@@ -34,7 +48,7 @@ export default function Procedures() {
       body: JSON.stringify({
         ...form,
         rate: Number(form.rate || 0),
-        category: active,
+        category: addCategory, // add to chosen category under this tab
         active: true,
       })
     });
@@ -43,6 +57,8 @@ export default function Procedures() {
   }
 
   async function saveRow(r) {
+    // keep row's own category if present; otherwise default to the current addCategory (for safety)
+    const cat = r.category || addCategory;
     await api(`/services/upsert`, {
       method: 'POST',
       body: JSON.stringify({
@@ -51,7 +67,7 @@ export default function Procedures() {
         rate: Number(r.rate || 0),
         sac: r.sac || '',
         eye_required: !!r.eye_required,
-        category: r.category || active,
+        category: cat,
         active: !!r.active,
         sort_order: r.sort_order ?? null,
       })
@@ -76,13 +92,11 @@ export default function Procedures() {
     setRows(next);
   }
 
-  const headerTitle = useMemo(() => {
-    const tab = TABS.find(t => t.key === active);
-    return tab ? tab.label : 'Services';
-  }, [active]);
+  const headerTitle = useMemo(() => currentTab.label, [currentTab.label]);
 
   return (
     <div className="grid" style={{ gap: 16 }}>
+      {/* Tabs */}
       <div className="seg">
         {TABS.map(t => (
           <button
@@ -109,7 +123,7 @@ export default function Procedures() {
       {/* Add new */}
       <div className="card">
         <div className="label" style={{ fontWeight:700, marginBottom:8 }}>Add {headerTitle} Service</div>
-        <div className="grid" style={{ gridTemplateColumns: '1fr 2fr 1fr 1fr 1fr 1fr', gap: 12 }}>
+        <div className="grid" style={{ gridTemplateColumns: currentTab.keys.length > 1 ? '1fr 2fr 1fr 1fr 1fr 1fr 1fr' : '1fr 2fr 1fr 1fr 1fr 1fr', gap: 12 }}>
           <div>
             <label className="label">Code</label>
             <input className="input" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} />
@@ -133,6 +147,21 @@ export default function Procedures() {
               <option value="Y">Yes</option>
             </select>
           </div>
+
+          {/* When on the combined tab, choose the target category */}
+          {currentTab.keys.length > 1 && (
+            <div>
+              <label className="label">Add To</label>
+              <select className="input" value={addCategory} onChange={e => setAddCategory(e.target.value)}>
+                {currentTab.keys.map(k => (
+                  <option key={k} value={k}>
+                    {k === 'DIAGNOSTIC' ? 'Diagnostic (Investigation)' : k}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div style={{ display:'flex', alignItems:'end' }}>
             <button className="btn" onClick={add}>Add</button>
           </div>
@@ -150,6 +179,8 @@ export default function Procedures() {
               <th style={{ width:160 }}>Rate</th>
               <th style={{ width:140 }}>SAC</th>
               <th style={{ width:110 }}>Eye</th>
+              {/* Show category column only when the tab mixes categories */}
+              {currentTab.keys.length > 1 && <th style={{ width:160 }}>Category</th>}
               <th style={{ width:140 }}>Status</th>
               <th style={{ width:260 }}></th>
             </tr>
@@ -175,6 +206,13 @@ export default function Procedures() {
                       <option value="Y">Yes</option>
                     </select>
                   </td>
+
+                  {currentTab.keys.length > 1 && (
+                    <td>
+                      <span className="badge">{r.category === 'DIAGNOSTIC' ? 'Diagnostic (Investigation)' : r.category}</span>
+                    </td>
+                  )}
+
                   <td>{r.active ? <span className="badge badge-green">Enabled</span> : <span className="badge badge-grey">Disabled</span>}</td>
                   <td style={{ display:'flex', gap:8 }}>
                     <button className="btn" onClick={() => saveRow(r)}>Save</button>
@@ -185,7 +223,7 @@ export default function Procedures() {
               );
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={7} style={{ color:'#667', padding:'16px 8px' }}>No services</td></tr>
+              <tr><td colSpan={currentTab.keys.length > 1 ? 8 : 7} style={{ color:'#667', padding:'16px 8px' }}>No services</td></tr>
             )}
           </tbody>
         </table>
