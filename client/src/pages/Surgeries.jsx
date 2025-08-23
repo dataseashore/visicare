@@ -1,4 +1,4 @@
-// src/pages/Surgeries.jsx
+// src/pages/Surgeries.jsx  (Drop-in replacement; shows "Appointments" UI with Age->DOB logic)
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 
@@ -10,6 +10,9 @@ const endOfWeek   = (d = new Date()) => { const x = startOfWeek(d); x.setDate(x.
 const toLocalISO  = (d) => `${yyyy_mm_dd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const parseHM     = (hm) => { const [h,m] = hm.split(":").map(Number); return {h, m}; };
 const addMin      = (d, m) => { const x = new Date(d); x.setMinutes(x.getMinutes() + m); return x; };
+const onlyDigits10 = (v) => (v || "").replace(/\D/g, "").slice(0, 10);
+const isMobile10 = (v) => /^\d{10}$/.test(v || "");
+
 
 /* ---------- constants ---------- */
 const STATUSES  = ["Scheduled", "Completed", "Cancelled", "Postponed"];
@@ -19,6 +22,7 @@ const APPT_STAT = ["SCHEDULED", "CHECKED_IN", "NO_SHOW", "DONE", "CANCELLED"];
 // Working hours / slot sizes
 const APPT_FROM = "10:00", APPT_TO = "17:00", APPT_STEP = 15;
 const SURG_FROM = "11:00", SURG_TO = "18:00", SURG_STEP = 60;
+
 
 /* ---------- slot generator (exclusive end) ---------- */
 function makeSlots({ day, from = APPT_FROM, to = APPT_TO, step = APPT_STEP }) {
@@ -59,7 +63,18 @@ function buildBusyMap({ appointments, surgeries, doctorId, day, step }) {
   return busy;
 }
 
-const onlyDigits10 = (v) => (v || "").replace(/\D/g, "").slice(0, 10);
+/* ---------- Age → DOB helpers ---------- */
+function dobFromAge({ years=0, months=0, days=0 }) {
+  const y = Number(years||0), m = Number(months||0), d = Number(days||0);
+  const now = new Date();
+  const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  dt.setFullYear(dt.getFullYear() - y);
+  dt.setMonth(dt.getMonth() - m);
+  dt.setDate(dt.getDate() - d);
+  return yyyy_mm_dd(dt);
+}
+
+/* ===================================================================================== */
 
 export default function Surgeries() {
   const [view, setView] = useState("list"); // list | day | week
@@ -81,6 +96,9 @@ export default function Surgeries() {
   const [doctors, setDoctors] = useState([]);
   const [appointments, setAppointments] = useState([]);
 
+  // ✅ add these
+const [sQuery, setSQuery] = useState("");
+const [sResults, setSResults] = useState([]);
   // surgery form
   const [form, setForm] = useState({
     patient_id: "",
@@ -91,23 +109,24 @@ export default function Surgeries() {
     notes: "",
   });
 
-  // search patient for surgery
-  const [sQuery, setSQuery] = useState("");
-  const [sResults, setSResults] = useState([]);
+  // quick appointment (focus of this page)
+const [appt, setAppt] = useState({
+  mode: "existing",        // "existing" | "new"
+  phone: "",
+  matchId: "",
+  // new patient fields
+  name: "", mobile: "", gender: "", address: "",
+  dob: "",                // auto from ageYears; editable
+  ageYears: "",           // <-- keep only years
+  // scheduling
+  patient_id: "",
+  doctor_id: "",
+  date: yyyy_mm_dd(new Date()),
+  time: "",
+  duration: 15,
+  reason: ""
+});
 
-  // quick appointment form
-  const [appt, setAppt] = useState({
-    mode: "existing",        // "existing" | "new"
-    phone: "",
-    matchId: "",
-    name: "", mobile: "", dob: "", gender: "", address: "",
-    patient_id: "",
-    doctor_id: "",
-    date: yyyy_mm_dd(new Date()),
-    time: "",
-    duration: 15,
-    reason: ""
-  });
 
   const [foundPatients, setFoundPatients] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -136,49 +155,7 @@ export default function Surgeries() {
   }
   useEffect(() => { loadAll(); }, [filters.start, filters.end, filters.doctor_id, filters.status, filters.urgency]);
 
-  /* ---------- surgery CRUD ---------- */
-  async function addSurgery(){
-    if (!form.patient_id || !form.service_id || !form.doctor_id || !form.scheduled_at) {
-      alert("Patient, procedure, doctor, and date/time are required"); return;
-    }
-    const payload = {
-      patient_id: String(form.patient_id).trim(),
-      service_id: Number(form.service_id),
-      doctor_id: Number(form.doctor_id),
-      urgency: form.urgency,
-      scheduled_at: form.scheduled_at,
-      notes: form.notes || null,
-      status: "Scheduled",
-    };
-    await api("/surgeries", { method: "POST", body: JSON.stringify(payload) });
-    setForm({ patient_id:"", service_id:"", doctor_id:"", urgency:"Planned", scheduled_at:"", notes:"" });
-    loadAll();
-    window.dispatchEvent(new Event('surgeries:changed'));
-    window.refreshHeaderStats?.();
-  }
-  async function updateSurgery(id, patch){
-    await api(`/surgeries/${id}`, { method:"PUT", body: JSON.stringify(patch) });
-    loadAll();
-    window.dispatchEvent(new Event('surgeries:changed'));
-    window.refreshHeaderStats?.();
-  }
-  async function removeSurgery(id){
-    if (!confirm("Delete booking?")) return;
-    await api(`/surgeries/${id}`, { method:"DELETE" });
-    loadAll();
-    window.dispatchEvent(new Event('surgeries:changed'));
-    window.refreshHeaderStats?.();
-  }
-
-  /* ---------- patient search for surgery (name or mobile) ---------- */
-  async function searchPatients(){
-    const q = sQuery.trim();
-    if (!q) { setSResults([]); return; }
-    const res = await api(`/admin/patients?q=${encodeURIComponent(q)}&page=1&limit=10`);
-    setSResults(res.rows || []);
-  }
-
-  /* ---------- appointments: patient lookup / create ---------- */
+  /* ---------- patient lookup (existing) ---------- */
   async function lookupByPhone(){
     const phone = onlyDigits10(appt.phone);
     onAppt("phone", phone);
@@ -195,14 +172,40 @@ export default function Surgeries() {
       alert("No patient found for this phone.");
     }
   }
+
+  /* ---------- new patient: Age -> DOB + create ---------- */
+  // whenever age fields change, compute DOB (YYYY-MM-DD)
+useEffect(() => {
+  const y = Number(appt.ageYears || 0);
+  if (y > 0) {
+    const now = new Date();
+    const jan1 = new Date(now.getFullYear() - y, 0, 1); // Jan = 0
+    onAppt("dob", yyyy_mm_dd(jan1));
+  } else {
+    onAppt("dob", ""); // clear when empty/zero
+  }
+}, [appt.ageYears]);
+
   async function createPatientAndSelect(){
     const mobile = onlyDigits10(appt.mobile);
     onAppt("mobile", mobile);
     if (!appt.name || mobile.length !== 10) { alert("Name and 10-digit Mobile are required"); return; }
+
+    // Choose DOB: either typed directly or computed from age fields
+    const dob = appt.dob || "";
+
+    // Same API & payload shape you already use in the current page (kept intact) :contentReference[oaicite:3]{index=3}
     const { patient } = await api("/patients/create", {
       method: "POST",
-      body: JSON.stringify({ mobile, name: appt.name, dob: appt.dob || null, gender: appt.gender || null, address: appt.address || null })
+      body: JSON.stringify({
+        mobile,
+        name: appt.name,
+        dob: dob || null,
+        gender: appt.gender || null,
+        address: appt.address || null
+      })
     });
+
     onAppt("mode", "existing");
     onAppt("patient_id", patient.patient_id);
     onAppt("matchId",   patient.patient_id);
@@ -230,6 +233,7 @@ export default function Surgeries() {
     loadAll();
     window.dispatchEvent(new Event('appointments:changed'));
     window.refreshHeaderStats?.();
+    window.dispatchEvent(new Event('statsChanged'));
   }
   async function saveApptRow(id){
     const patch = aEdits[id];
@@ -239,6 +243,7 @@ export default function Surgeries() {
     loadAll();
     window.dispatchEvent(new Event('appointments:changed'));
     window.refreshHeaderStats?.();
+    window.dispatchEvent(new Event('statsChanged'));
   }
   async function removeAppointment(id){
     if (!confirm("Delete appointment?")) return;
@@ -246,6 +251,44 @@ export default function Surgeries() {
     loadAll();
     window.dispatchEvent(new Event('appointments:changed'));
     window.refreshHeaderStats?.();
+    window.dispatchEvent(new Event('statsChanged'));
+  }
+
+  /* ---------- surgeries CRUD (unchanged) ---------- */
+  async function addSurgery(){
+    if (!form.patient_id || !form.service_id || !form.doctor_id || !form.scheduled_at) {
+      alert("Patient, procedure, doctor, and date/time are required"); return;
+    }
+    const payload = {
+      patient_id: String(form.patient_id).trim(),
+      service_id: Number(form.service_id),
+      doctor_id: Number(form.doctor_id),
+      urgency: form.urgency,
+      scheduled_at: form.scheduled_at,
+      notes: form.notes || null,
+      status: "Scheduled",
+    };
+    await api("/surgeries", { method: "POST", body: JSON.stringify(payload) });
+    setForm({ patient_id:"", service_id:"", doctor_id:"", urgency:"Planned", scheduled_at:"", notes:"" });
+    loadAll();
+    window.dispatchEvent(new Event('surgeries:changed'));
+    window.refreshHeaderStats?.();
+    window.dispatchEvent(new Event('statsChanged'));
+  }
+  async function updateSurgery(id, patch){
+    await api(`/surgeries/${id}`, { method:"PUT", body: JSON.stringify(patch) });
+    loadAll();
+    window.dispatchEvent(new Event('surgeries:changed'));
+    window.refreshHeaderStats?.();
+    window.dispatchEvent(new Event('statsChanged'));
+  }
+  async function removeSurgery(id){
+    if (!confirm("Delete booking?")) return;
+    await api(`/surgeries/${id}`, { method:"DELETE" });
+    loadAll();
+    window.dispatchEvent(new Event('surgeries:changed'));
+    window.refreshHeaderStats?.();
+    window.dispatchEvent(new Event('statsChanged'));
   }
 
   /* ---------- slot helpers ---------- */
@@ -256,7 +299,7 @@ export default function Surgeries() {
 
   return (
     <div style={{ padding: 16 }}>
-      <h2>Surgeries & Appointments</h2>
+      <h2>Appointments</h2>
 
       {/* Filters */}
       <div className="card" style={{ marginBottom: 12 }}>
@@ -313,48 +356,94 @@ export default function Surgeries() {
             </select>
           </div>
 
-          {appt.mode === "existing" ? (
-            <>
-              <div>
-                <label className="label">Patient Phone</label>
-                <div style={{display:"flex", gap:6}}>
-                  <input
-                    className="input"
-                    placeholder="10-digit mobile"
-                    value={appt.phone}
-                    maxLength={10}
-                    inputMode="numeric"
-                    onChange={(e)=>onAppt("phone", onlyDigits10(e.target.value))}
-                  />
-                  <button className="btn" onClick={lookupByPhone}>Find</button>
-                </div>
-              </div>
-              <div style={{minWidth:260}}>
-                <label className="label">Match</label>
-                <select className="input" value={appt.matchId} onChange={(e)=>{ onAppt("matchId", e.target.value); onAppt("patient_id", e.target.value); }}>
-                  <option value="">— Select —</option>
-                  {foundPatients.map(p => (
-                    <option key={p.patient_id} value={p.patient_id}>{p.name} · {p.mobile} · {p.patient_id}</option>
-                  ))}
-                </select>
-              </div>
-            </>
-          ) : (
-            <>
-              <div><label className="label">Name</label><input className="input" value={appt.name} onChange={(e)=>onAppt("name", e.target.value)} /></div>
-              <div><label className="label">Mobile</label>
-                <input className="input" value={appt.mobile} maxLength={10} inputMode="numeric" onChange={(e)=>onAppt("mobile", onlyDigits10(e.target.value))} />
-              </div>
-              <div><label className="label">DOB</label><input className="input" type="date" value={appt.dob} onChange={(e)=>onAppt("dob", e.target.value)} /></div>
-              <div><label className="label">Gender</label>
-                <select className="input" value={appt.gender} onChange={(e)=>onAppt("gender", e.target.value)}>
-                  <option value="">—</option><option>Male</option><option>Female</option><option>Other</option>
-                </select>
-              </div>
-              <div style={{minWidth:280}}><label className="label">Address</label><input className="input" value={appt.address} onChange={(e)=>onAppt("address", e.target.value)} /></div>
-              <div style={{alignSelf:"end"}}><button className="btn" onClick={createPatientAndSelect}>Create & Select</button></div>
-            </>
-          )}
+{appt.mode === "existing" ? (
+  <>
+    <div>
+  <label className="label">Patient Phone</label>
+  <div style={{display:"flex", gap:6}}>
+    <input
+      className="input"
+      placeholder="10-digit mobile"
+      value={appt.phone}
+      inputMode="numeric"
+      maxLength={10}
+      pattern="\d{10}"
+      onChange={(e)=>onAppt("phone", onlyDigits10(e.target.value))}
+    />
+    <button className="btn" onClick={lookupByPhone} disabled={!isMobile10(appt.phone)}>
+      Find
+    </button>
+  </div>
+  {!isMobile10(appt.phone) && appt.phone ? (
+    <div style={{fontSize:12, color:"#b91c1c", marginTop:4}}>Enter exactly 10 digits.</div>
+  ) : null}
+</div>
+
+    <div style={{minWidth:260}}>
+      <label className="label">Match</label>
+      <select className="input" value={appt.matchId} onChange={(e)=>{ onAppt("matchId", e.target.value); onAppt("patient_id", e.target.value); }}>
+        <option value="">— Select —</option>
+        {foundPatients.map(p => (
+          <option key={p.patient_id} value={p.patient_id}>{p.name} · {p.mobile} · {p.patient_id}</option>
+        ))}
+      </select>
+    </div>
+  </>
+) : (
+  <>
+    <div>
+      <label className="label">Name</label>
+      <input className="input" value={appt.name} onChange={(e)=>onAppt("name", e.target.value)} />
+    </div>
+
+    <div>
+      <label className="label">Mobile</label>
+      <input
+        className="input"
+        value={appt.mobile}
+        maxLength={10}
+        inputMode="numeric"
+        onChange={(e)=>onAppt("mobile", onlyDigits10(e.target.value))}
+      />
+       {!isMobile10(appt.mobile) && appt.mobile ? (
+    <div style={{fontSize:12, color:"#b91c1c", marginTop:4}}>Enter exactly 10 digits.</div>
+  ) : null}
+    </div>
+
+    <div>
+      <label className="label">Age (Years)</label>
+      <input
+        className="input"
+        value={appt.ageYears}
+        inputMode="numeric"
+        maxLength={3}
+        onChange={(e)=>onAppt("ageYears", e.target.value.replace(/\D/g,''))}
+      />
+    </div>
+
+    <div>
+      <label className="label">DOB (auto from age; editable)</label>
+      <input className="input" type="date" value={appt.dob} onChange={(e)=>onAppt("dob", e.target.value)} />
+    </div>
+
+    <div>
+      <label className="label">Gender</label>
+      <select className="input" value={appt.gender} onChange={(e)=>onAppt("gender", e.target.value)}>
+        <option value="">—</option><option>Male</option><option>Female</option><option>Other</option>
+      </select>
+    </div>
+
+    <div style={{minWidth:280}}>
+      <label className="label">Address</label>
+      <input className="input" value={appt.address} onChange={(e)=>onAppt("address", e.target.value)} />
+    </div>
+
+    <div style={{alignSelf:"end"}}>
+      <button className="btn" onClick={createPatientAndSelect}>Create & Select</button>
+    </div>
+  </>
+)}
+
 
           <div>
             <label className="label">Doctor</label>
@@ -411,7 +500,7 @@ export default function Surgeries() {
         </div>
       </div>
 
-      {/* SURGERY BOOKING (1-hour, 11–18; search patient by Name/Mobile; no OT room) */}
+      {/* SURGERY BOOKING (unchanged) */}
       <div className="card" style={{ marginBottom: 16 }}>
         <h3 style={{marginTop:0}}>Book Surgery (existing patient)</h3>
         <div className="grid" style={{ gridTemplateColumns: "1.4fr 1fr 1fr 1fr 0.8fr auto", alignItems: "end", gap: 8 }}>
@@ -419,8 +508,8 @@ export default function Surgeries() {
           <div>
             <label className="label">Search patient</label>
             <div style={{display:'flex', gap:6}}>
-              <input className="input" placeholder="Name or mobile" value={sQuery} onChange={(e)=>setSQuery(e.target.value)} />
-              <button className="btn" onClick={searchPatients}>Search</button>
+              <input className="input" placeholder="Name or mobile" onChange={(e)=>setSQuery(e.target.value)} />
+              <button className="btn" onClick={async()=>{ const q = (sQuery||"").trim(); if (!q) return setSResults([]); const res = await api(`/admin/patients?q=${encodeURIComponent(q)}&page=1&limit=10`); setSResults(res.rows || []); }}>Search</button>
             </div>
             <select className="input" style={{marginTop:6}} value={form.patient_id} onChange={(e)=>onChange("patient_id", e.target.value)}>
               <option value="">— Select —</option>

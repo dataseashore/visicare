@@ -3,11 +3,18 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import ConsentFormField from "../components/ConsentFormField.jsx";
 import { getPdfMake } from "../utils/pdfmakeSetup.js";
 import { buildDocDefinition, CONSENT_TYPES, getFieldsFor, DOCTOR_OPTIONS } from "../utils/consentTemplates.js";
-import { api } from "../api"; // existing API helper
+import { api } from "../api";
+
+// Define the categories for our new tabs
+const FORM_CATEGORIES = ['Consent', 'Certificate'];
 
 export default function ConsentForms() {
-  const [formType, setFormType] = useState(CONSENT_TYPES[0].value);
-  const [data, setData] = useState({ date: new Date().toISOString().slice(0,10) });
+  // --- NEW: State to track the active category (Consent or Certificate)
+  const [activeCategory, setActiveCategory] = useState(FORM_CATEGORIES[0]);
+
+  // --- MODIFIED: formType state is now initialized based on the category
+  const [formType, setFormType] = useState('');
+  const [data, setData] = useState({ date: new Date().toISOString().slice(0, 10) });
 
   // preview state
   const [loadingPreview, setLoadingPreview] = useState(false);
@@ -20,6 +27,21 @@ export default function ConsentForms() {
   const [candidates, setCandidates] = useState([]);
   const [loadingAttach, setLoadingAttach] = useState(false);
   const [attachErr, setAttachErr] = useState("");
+
+  // --- NEW: Filter the forms dropdown based on the active category
+  const filteredForms = useMemo(() => {
+    return CONSENT_TYPES.filter(t => t.category === activeCategory);
+  }, [activeCategory]);
+  
+  // --- NEW: Effect to reset the selected form when the category changes
+  useEffect(() => {
+    const firstFormInNewCategory = filteredForms[0];
+    if (firstFormInNewCategory) {
+      setFormType(firstFormInNewCategory.value);
+    } else {
+      setFormType('');
+    }
+  }, [activeCategory]);
 
   const fields = useMemo(() => getFieldsFor(formType), [formType]);
 
@@ -64,7 +86,6 @@ export default function ConsentForms() {
       const res = await api(`/patients/by-phone/${encodeURIComponent(phoneLookup)}?all=1`);
       setCandidates(res?.patients || []);
       if ((res?.patients || []).length === 1) {
-        // auto-attach if single match
         attach(res.patients[0]);
       } else if ((res?.patients || []).length === 0) {
         setAttachErr("No patient found for this number.");
@@ -80,28 +101,24 @@ export default function ConsentForms() {
     setAttachedPatient(p);
     prefillFromPatient(p);
     try {
-      // get recent visits to prefill doctorName if available
       const visits = await api(`/patients/${encodeURIComponent(p.patient_id)}/visits`);
       if (Array.isArray(visits) && visits[0]?.doctor_name) {
         setData((d) => ({ ...d, doctorName: visits[0].doctor_name }));
       }
-    } catch {
-      // best-effort only
-    }
+    } catch {}
   }
 
   function detach() {
     setAttachedPatient(null);
   }
 
-  // Re-apply prefill when switching form types (so visible fields keep patient info)
   useEffect(() => {
     if (attachedPatient) prefillFromPatient(attachedPatient);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formType, attachedPatient]);
 
   // ---- PDF preview ----
   async function regeneratePreview() {
+    if (!formType) return; // Don't generate if no form is selected
     try {
       setLoadingPreview(true);
       const pdfMake = await getPdfMake();
@@ -120,7 +137,6 @@ export default function ConsentForms() {
     }
   }
 
-  // Debounced auto-preview on changes
   useEffect(() => {
     const t = setTimeout(() => { regeneratePreview(); }, 300);
     return () => clearTimeout(t);
@@ -136,31 +152,46 @@ export default function ConsentForms() {
 
   return (
     <div style={{ padding: 16 }}>
-      <h2 style={{ marginTop: 0 }}>Consent Forms</h2>
+      <h2 style={{ marginTop: 0 }}>Consent Forms & Certificates</h2>
 
       <div className="grid" style={{ gridTemplateColumns: 'minmax(360px, 520px) 1fr', gap: 16 }}>
         {/* LEFT: Form */}
         <div className="card">
           <div className="grid" style={{ gridTemplateColumns: '1fr', gap: 10 }}>
 
-            {/* Form type */}
+            {/* --- NEW: Category Selection Tabs --- */}
             <div>
-              <label className="label">Form type</label>
+              <label className="label">Select Type</label>
+              <div className="seg">
+                {FORM_CATEGORIES.map(cat => (
+                  <button
+                    key={cat}
+                    className={`seg-btn ${activeCategory === cat ? 'active' : ''}`}
+                    onClick={() => setActiveCategory(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* --- MODIFIED: Form type dropdown now uses the filtered list --- */}
+            <div>
+              <label className="label">Form Name</label>
               <select
                 className="input"
                 value={formType}
                 onChange={(e) => setFormType(e.target.value)}
               >
-                {CONSENT_TYPES.map((t) => (
+                {filteredForms.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
               </select>
             </div>
 
             {/* Attach Patient - inline */}
-            <div className="card" style={{ background:'#fafafa', border:'1px dashed #e2e8f0', padding:12 }}>
-              <h3 style={{ margin:0, marginBottom:8, fontSize:14 }}>Attach Patient (auto-fill)</h3>
-
+            <div className="card" style={{ background: '#fafafa', border: '1px dashed #e2e8f0', padding: 12 }}>
+              <h3 style={{ margin: 0, marginBottom: 8, fontSize: 14 }}>Attach Patient (auto-fill)</h3>
               {!attachedPatient && (
                 <div className="grid" style={{ gridTemplateColumns: '1fr auto', gap: 8 }}>
                   <input
@@ -174,7 +205,6 @@ export default function ConsentForms() {
                   </button>
                 </div>
               )}
-
               {!attachedPatient && candidates.length > 1 && (
                 <div style={{ marginTop: 8 }}>
                   <label className="label">Select patient</label>
@@ -195,14 +225,12 @@ export default function ConsentForms() {
                   </select>
                 </div>
               )}
-
               {attachErr && !attachedPatient && (
-                <div style={{ color:'#b00020', fontSize:12, marginTop:6 }}>{attachErr}</div>
+                <div style={{ color: '#b00020', fontSize: 12, marginTop: 6 }}>{attachErr}</div>
               )}
-
               {attachedPatient && (
-                <div className="grid" style={{ gridTemplateColumns:'1fr auto', gap:8, marginTop:8 }}>
-                  <div style={{ fontSize:13, lineHeight:1.4 }}>
+                <div className="grid" style={{ gridTemplateColumns: '1fr auto', gap: 8, marginTop: 8 }}>
+                  <div style={{ fontSize: 13, lineHeight: 1.4 }}>
                     <div><b>Attached:</b> {attachedPatient.name} ({attachedPatient.patient_id})</div>
                     <div>{attachedPatient.mobile} • {attachedPatient.address}</div>
                   </div>
@@ -212,57 +240,35 @@ export default function ConsentForms() {
             </div>
 
             {/* Patient details - filtered per form type */}
-            {fields.map((f) => {
-              if (f.name === 'eye') {
-                return (
-                  <div key={f.name}>
-                    <label className="label">{f.label || 'Eye'}</label>
-                    <select
-                      className="input"
-                      value={data.eye || ''}
-                      onChange={(e)=>handleChange('eye', e.target.value)}
-                    >
-                      <option value="">Select</option>
-                      <option value="RE">RE</option>
-                      <option value="LE">LE</option>
-                      <option value="OU">OU</option>
-                    </select>
-                  </div>
-                );
-              }
+{fields.map((f) => {
+  if (f.name === 'doctorName') {
+    return (
+      <div key={f.name}>
+        <label className="label">{f.label}</label>
+        <select
+          className="input"
+          value={data.doctorName || ""}
+          onChange={(e) => handleChange("doctorName", e.target.value)}
+        >
+          <option value="">Select doctor…</option>
+          {DOCTOR_OPTIONS.map((opt) => (
+            <option key={opt} value={opt}>{opt}</option>
+          ))}
+        </select>
+      </div>
+    );
+  }
 
-              if (f.name === 'doctorName') {
-                return (
-                  <div key={f.name}>
-                    <label className="label">{f.label || 'Doctor Name'}</label>
-                    <select
-                      className="input"
-                      value={data.doctorName || ''}
-                      onChange={(e)=>handleChange('doctorName', e.target.value)}
-                    >
-                      <option value="">Select</option>
-                      {(DOCTOR_OPTIONS || []).map((d)=>(
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              }
+  return (
+    <ConsentFormField
+      key={f.name}
+      label={f.label} name={f.name} value={data[f.name]}
+      required={f.required} placeholder={f.placeholder}
+      onChange={handleChange} textarea={f.name === 'address'}
+    />
+  );
+})}
 
-              const isAddress = f.name === 'address';
-              return (
-                <ConsentFormField
-                  key={f.name}
-                  label={f.label}
-                  name={f.name}
-                  value={data[f.name]}
-                  required={f.required}
-                  placeholder={f.placeholder}
-                  onChange={handleChange}
-                  textarea={isAddress}
-                />
-              );
-            })}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button className="btn" onClick={regeneratePreview} disabled={loadingPreview}>
@@ -275,9 +281,9 @@ export default function ConsentForms() {
           </div>
         </div>
 
-        {/* RIGHT: Live PDF preview */}
+        {/* --- RESTORED: RIGHT Live PDF preview --- */}
         <div className="card" style={{ minHeight: '70vh' }}>
-          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
             <h3 style={{ margin: 0 }}>Preview</h3>
             {loadingPreview && <span style={{ fontSize: 12, color: '#667' }}>updating…</span>}
           </div>

@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { api } from '../api.js';
-import Banner from '../components/Banner'; // ✅ Import banner
-import './Login.css'; // ✅ Style
+import BrandHeader from '../components/BrandHeader.jsx';
+import './Login.css';
+import logo from '../assets/visicare-logo.png';
 
 export default function Login({ onLogin, onLoggedIn }) {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading]   = useState(false);
+  const [error, setError]       = useState('');
 
   async function submit(e) {
     e.preventDefault();
@@ -25,18 +26,6 @@ export default function Login({ onLogin, onLoggedIn }) {
       else window.location.href = '/';
     } catch (err) {
       setError(err.message || 'Login failed');
-    }
-    setLoading(false);
-  }
-
-  async function bootstrap() {
-    setLoading(true);
-    setError('');
-    try {
-      await api('/auth/bootstrap-admin', { method: 'POST' });
-      alert('Initial admin created (username: admin).');
-    } catch (e) {
-      setError(e.message || 'Bootstrap failed');
     } finally {
       setLoading(false);
     }
@@ -44,10 +33,18 @@ export default function Login({ onLogin, onLoggedIn }) {
 
   return (
     <>
-      <Banner /> {/* ✅ Banner at top */}
+      {/* Hide session controls (Logout) on the login page */}
+      <BrandHeader hospitalName="Visicare Eye Hospital" showLogout={false} />
+
       <div className="login-page">
         <form className="login-card" onSubmit={submit}>
-          <h2 className="login-title">Admin Login</h2>
+                 <div className="login-brand">
+         <img src={logo} alt="VisiCare" />
+         <div className="brand-text">
+          <div className="name">VisiCare Login</div>
+            <div className="tag">Secure access</div>
+         </div>
+        </div>
 
           <label className="login-label">Username</label>
           <input
@@ -73,17 +70,7 @@ export default function Login({ onLogin, onLoggedIn }) {
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
 
-          <div className="login-tip">
-            Tip: If this is your first login, create the initial admin:
-          </div>
-          <button
-            type="button"
-            className="login-button-outline"
-            onClick={bootstrap}
-            disabled={loading}
-          >
-            Run bootstrap-admin
-          </button>
+          {/* Bootstrap tip & button removed on purpose */}
         </form>
       </div>
     </>

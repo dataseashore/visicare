@@ -22,45 +22,46 @@ router.get('/', async (req,res)=>{
 });
 
 /* Create a user */
-router.post('/', async (req,res)=>{
-  const { phone, name='', role='staff', password } = req.body || {};
-  if(!phone || !password) return res.status(400).json({ error:'phone and password are required' });
+/* CREATE user: name + password REQUIRED; phone optional (stored as NULL if blank) */
+router.post('/', async (req, res) => {
+  let { name = '', role = 'staff', password = '', phone = null } = req.body || {};
 
-  // unique phone check
-  const existing = await query(`SELECT 1 FROM users WHERE phone=$1`, [phone]);
-  if (existing.rowCount) return res.status(409).json({ error:'Phone already exists' });
+  if (!name || !password) {
+    return res.status(400).json({ error: 'name and password are required' });
+  }
+
+  // normalize phone: empty string => NULL
+  if (phone !== null && String(phone).trim() === '') phone = null;
 
   const hash = await bcrypt.hash(password, ROUNDS);
+
   const { rows } = await query(
-    `INSERT INTO users(phone, password_hash, name, role, is_active)
-     VALUES ($1,$2,$3,$4,true)
+    `INSERT INTO users (phone, password_hash, name, role, is_active)
+     VALUES ($1, $2, $3, $4, true)
      RETURNING id, phone, name, role, is_active, created_at`,
     [phone, hash, name, role]
   );
+
+  // no temp password anymore (password mandatory)
   res.json(rows[0]);
 });
 
-/* Update profile (phone/name/role) */
-router.put('/:id', async (req,res)=>{
+/* UPDATE user: name/role only (no phone field in Settings) */
+router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  const { phone, name, role } = req.body || {};
-  // prevent phone collision
-  if (phone){
-    const chk = await query(`SELECT id FROM users WHERE phone=$1 AND id<>$2`, [phone, id]);
-    if (chk.rowCount) return res.status(409).json({ error:'Phone already in use' });
-  }
+  const { name = '', role = 'staff' } = req.body || {};
+
+  if (!name) return res.status(400).json({ error: 'name is required' });
+
   const { rows } = await query(
-    `UPDATE users SET
-        phone = COALESCE($2, phone),
-        name  = COALESCE($3, name),
-        role  = COALESCE($4, role)
-     WHERE id=$1
+    `UPDATE users SET name = $1, role = $2 WHERE id = $3
      RETURNING id, phone, name, role, is_active, created_at`,
-    [id, phone, name, role]
+    [name, role, id]
   );
-  if(!rows[0]) return res.status(404).json({ error:'Not found' });
-  res.json(rows[0]);
+
+  res.json(rows[0] || {});
 });
+
 
 /* Enable / Disable */
 router.patch('/:id/status', async (req,res)=>{
@@ -103,6 +104,37 @@ router.delete('/:id', async (req,res)=>{
   }
   await query(`DELETE FROM users WHERE id=$1`, [id]);
   res.json({ ok:true });
+});
+
+// POST /admin/login  -> accepts phone OR username (name) + password
+router.post('/login', async (req, res) => {
+  const { username = '', password = '' } = req.body || {};
+  if (!username || !password) {
+    return res.status(400).json({ error: 'username and password are required' });
+  }
+
+  try {
+    // Match by phone OR by name (case-insensitive); only active users
+    const { rows } = await query(
+      `SELECT id, phone, name, role, is_active, password_hash
+         FROM users
+        WHERE is_active = true
+          AND (phone = $1 OR lower(name) = lower($1))
+        LIMIT 1`,
+      [username]
+    );
+    const u = rows[0];
+    if (!u) return res.status(401).json({ error: 'Invalid credentials' });
+
+    const ok = await bcrypt.compare(password, u.password_hash || '');
+    if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+
+    // Return a minimal user object (no password hash). If you later add JWT, issue it here.
+    res.json({ user: { id: u.id, phone: u.phone, name: u.name, role: u.role } });
+  } catch (e) {
+    console.error('Login error:', e);
+    res.status(500).json({ error: 'Login failed' });
+  }
 });
 
 export default router;

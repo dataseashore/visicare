@@ -45,7 +45,7 @@ app.use('/admin/users', usersAdminRoutes);
 app.use('/hospital',  hospitalRoutes);
 app.use('/documents', documentsRouter);
 app.use("/appointments", appointments);
-
+app.use(express.json()); 
 // Prime hospital & doctors if empty (minimal seed)
 app.post('/seed/minimal', async (req, res) => {
   const hospitalName = "Visicare Eye Hospital";

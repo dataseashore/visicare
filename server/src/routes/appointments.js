@@ -26,7 +26,8 @@ async function getApptMeta() {
 }
 
 /** GET /appointments?from=&to=&doctor_id= */
-router.get('/', async (req, res) => {
+
+/*router.get('/', async (req, res) => {
   const { from, to, doctor_id } = req.query;
   const { tsExpr } = await getApptMeta();
 
@@ -49,8 +50,44 @@ router.get('/', async (req, res) => {
   `;
   const { rows } = await query(sql, params);
   res.json(rows);
-});
+});*/
+// server/src/routes/appointments.js
 
+/** GET /appointments?from=&to=&date=&doctor_id= */ // Add date to the comment
+router.get('/', async (req, res) => {
+  // Add 'date' to the destructuring
+  const { from, to, date, doctor_id } = req.query;
+  const { tsExpr } = await getApptMeta();
+
+  const params = [];
+  const where = [];
+
+  // Add this 'if' block to handle the 'date' parameter
+  if (date) {
+    params.push(date);
+    where.push(`${tsExpr}::date = $${params.length}::date`);
+  } else {
+    // Keep the original 'from' and 'to' logic for other uses
+    if (from) { params.push(from); where.push(`${tsExpr} >= $${params.length}::timestamptz`); }
+    if (to)   { params.push(to);   where.push(`${tsExpr} <= $${params.length}::timestamptz`); }
+  }
+
+  if (doctor_id) { params.push(doctor_id); where.push(`a.doctor_id = $${params.length}::int`); }
+
+  const sql = `
+    SELECT a.*,
+           ${tsExpr} AS scheduled_at,
+           p.name AS patient_name,
+           d.name AS doctor_name
+      FROM appointments a
+ LEFT JOIN patients p ON p.patient_id = a.patient_id
+ LEFT JOIN doctors  d ON d.id = a.doctor_id
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+  ORDER BY ${tsExpr} ASC NULLS LAST, a.id DESC
+  `;
+  const { rows } = await query(sql, params);
+  res.json(rows);
+});
 /** POST /appointments
  * Body: { patient_id, doctor_id, scheduled_at, duration_minutes?, reason?, status? }
  * Also fills appointment_date/time when those columns exist.

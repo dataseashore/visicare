@@ -1,20 +1,47 @@
-.brand-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 24px;
-  background: #f9f9f9;
-  border-top: 1px solid #ddd;
-  font-size: 13px;
-  color: #444;
+.brand-footer{
+  background:#fff;
+  border-top:1px solid #e8eef6;
 }
 
-.footer-left,
-.footer-right {
-  display: flex;
-  align-items: center;
+.bf-inner{
+  max-width:1320px;
+  margin:0 auto;
+  padding:10px 16px;
+  display:grid;
+  grid-template-columns:1fr auto; /* two columns now */
+  align-items:center;
+  gap:12px;
 }
 
-.footer-right span:not(:first-child) {
-  margin-left: 12px;
+.bf-inner--no-center{ grid-template-columns:1fr auto; }
+
+.bf-left{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+.bf-copy{ font-weight:600; color:#0f172a; }
+.bf-muted{ color:#64748b; font-size:12px; }
+
+.bf-right{
+  display:flex; flex-wrap:wrap; gap:8px;
+  justify-content:flex-end; align-items:center;
+}
+
+/* Chips */
+.chip{
+  display:inline-flex; align-items:center; gap:8px;
+  padding:6px 10px; border-radius:9999px;
+  border:1px solid #e5edf8; background:#f8fafc;
+  color:#0f172a; font-size:13px; font-weight:600;
+  line-height:1; white-space:nowrap;
+}
+.chip-soft{ background:#f8fafc; }
+.chip-ok{  background:#ecfdf5; border-color:#bbf7d0; }
+.chip-bad{ background:#fff1f2; border-color:#fecdd3; }
+
+.dot{ width:8px; height:8px; border-radius:50%; display:inline-block; }
+.dot.ok{  background:#16a34a; box-shadow:0 0 0 2px #bbf7d0 inset; }
+.dot.bad{ background:#dc2626; box-shadow:0 0 0 2px #fecdd3 inset; }
+
+/* Responsive */
+@media (max-width:900px){
+  .bf-inner{ grid-template-columns:1fr; text-align:center; }
+  .bf-right{ justify-content:center; }
 }
