@@ -37,15 +37,16 @@ export default function Inventory(){
   async function addItem(){
     if(!item.sku.trim()) return alert('SKU is required');
     if(!item.name.trim()) return alert('Name is required');
-    await api('/inventory/items', {
-      method:'POST',
-      body: JSON.stringify({
-        ...item,
-        location: loc,
-        unit_cost: Number(item.unit_cost||0),
-        qty_on_hand: Number(item.qty_on_hand||0)
-      })
-    });
+await api('/inventory/items', {
+  method:'POST',
+  body: JSON.stringify({
+    ...item,
+    location: loc,
+    unit_cost: Number(item.unit_cost||0),
+    qty_on_hand: Number(item.qty_on_hand||0),
+    expiry_date: item.expiry_date || null 
+  })
+});
     setItem({ sku:'', name:'', unit:'pcs', unit_cost:0, qty_on_hand:0, expiry_date:'' });
     load();
   }

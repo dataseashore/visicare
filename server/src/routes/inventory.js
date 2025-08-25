@@ -37,7 +37,7 @@ router.post('/items', async (req,res)=>{
     sku, name, unit='pcs', unit_cost=0, gst_pct=0, min_level=0, qty_on_hand=0,
     expiry_date=null, location=null
   } = req.body;
-
+if (!expiry_date) expiry_date = null;
   const { rows } = await query(
     `INSERT INTO inventory_items (sku,name,unit,unit_cost,gst_pct,min_level,qty_on_hand,expiry_date,location)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)

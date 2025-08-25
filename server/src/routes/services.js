@@ -40,4 +40,35 @@ router.get('/', async (req, res) => {
   }
 });
 
+// services.js
+router.post('/upsert', async (req, res) => {
+  try {
+    const { code, name, rate=0, sac='', eye_required=false, category, active=true, sort_order=null } = req.body;
+    if (!code || !name || !category) {
+      return res.status(400).json({ error: 'code, name, and category are required' });
+    }
+
+    const { rows } = await query(
+      `INSERT INTO services (code, name, rate, sac, eye_required, category, active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (code) DO UPDATE SET
+         name = EXCLUDED.name,
+         rate = EXCLUDED.rate,
+         sac = EXCLUDED.sac,
+         eye_required = EXCLUDED.eye_required,
+         category = EXCLUDED.category,
+         active = EXCLUDED.active,
+         sort_order = EXCLUDED.sort_order
+       RETURNING *`,
+      [code, name, rate, sac, eye_required, category, active, sort_order]
+    );
+
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('POST /services/upsert failed:', err);
+    res.status(500).json({ error: 'Failed to save service' });
+  }
+});
+
+
 export default router;
